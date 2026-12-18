@@ -14,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "base/check_op.h"
 #include "base/compiler_specific.h"
@@ -395,13 +396,9 @@ class InstructionReferenceReader : public ReferenceReader {
         end_it_(code_item_offsets.end()),
         filter_(std::move(filter)),
         mapper_(std::move(mapper)) {
-    const auto begin_it = code_item_offsets.begin();
-    // Use binary search to find the code item that contains |lo_|.
-    auto comp = [](offset_t test_offset, offset_t code_item_offset) {
-      return test_offset < code_item_offset;
-    };
-    cur_it_ = std::upper_bound(begin_it, end_it_, lo_, comp);
-    if (cur_it_ != begin_it) {
+    // Start at the last code item at or before `lo_`, or the first if none.
+    cur_it_ = std::ranges::upper_bound(code_item_offsets, lo_);
+    if (cur_it_ != code_item_offsets.begin()) {
       --cur_it_;
     }
     parser_ = InstructionParser(image_, *cur_it_);
@@ -704,7 +701,7 @@ class CachedItemListReferenceReader : public ReferenceReader {
         rel_location_(rel_location),
         end_it_(item_offsets.cend()),
         mapper_(std::move(mapper)) {
-    cur_it_ = std::upper_bound(item_offsets.cbegin(), item_offsets.cend(), lo);
+    cur_it_ = std::ranges::upper_bound(item_offsets, lo);
     // Adding |rel_location_| is necessary as references can be offset from the
     // start of the item.
     if (cur_it_ != item_offsets.begin() &&
@@ -748,20 +745,20 @@ class CachedItemListReferenceReader : public ReferenceReader {
   std::vector<offset_t>::const_iterator cur_it_;
 };
 
-// Reads an INT index at |location| in |image| and translates the index to the
+// Reads an IntT index at |location| in |image| and translates the index to the
 // offset of a fixed-size item specified by |target_map_item| and
 // |target_item_size|. Returns the target offset if valid, or kInvalidOffset
 // otherwise. This is compatible with
 // CachedReferenceListReferenceReader::Mapper,
 // InstructionReferenceReader::Mapper, and ItemReferenceReader::Mapper.
-template <typename INT>
+template <typename IntT>
 offset_t ReadTargetIndex(ConstBufferView image,
                          const dex::MapItem& target_map_item,
                          size_t target_item_size,
                          offset_t location) {
-  static_assert(sizeof(INT) <= sizeof(offset_t),
-                "INT may not fit into offset_t.");
-  const offset_t unsafe_idx = image.read<INT>(location);
+  static_assert(sizeof(IntT) <= sizeof(offset_t),
+                "IntT may not fit into offset_t.");
+  const offset_t unsafe_idx = image.read<IntT>(location);
   // kDexSentinalIndexAsOffset (0xFFFFFFFF) is a sentinel for
   // - ClassDefItem: superclass_idx, source_file_idx.
   if (unsafe_idx == kDexSentinelIndexAsOffset) {
@@ -866,8 +863,8 @@ class ReferenceWriterAdaptor : public ReferenceWriter {
 // Helper that's compatible with ReferenceWriterAdaptor::Writer.
 // Given that |ref.target| points to the start of a fixed size DEX item (e.g.,
 // FieldIdItem), translates |ref.target| to item index, and writes the result to
-// |ref.location| as |INT|.
-template <typename INT>
+// |ref.location| as |IntT|.
+template <typename IntT>
 void WriteTargetIndex(const dex::MapItem& target_map_item,
                       size_t target_item_size,
                       Reference ref,
@@ -882,7 +879,7 @@ void WriteTargetIndex(const dex::MapItem& target_map_item,
   }
   // Verify that |ref.target| points to start of item.
   DCHECK_EQ(ref.target, target_map_item.offset + unsafe_idx * target_item_size);
-  image.write<INT>(ref.location, base::checked_cast<INT>(unsafe_idx));
+  image.write<IntT>(ref.location, base::checked_cast<IntT>(unsafe_idx));
 }
 
 // Buffer for ReadDexHeader() to optionally return results.

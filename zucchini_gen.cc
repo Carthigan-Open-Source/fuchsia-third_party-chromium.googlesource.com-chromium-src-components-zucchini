@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -29,7 +30,9 @@
 #include "components/zucchini/image_utils.h"
 #include "components/zucchini/imposed_ensemble_matcher.h"
 #include "components/zucchini/patch_writer.h"
+#include "components/zucchini/reference_set.h"
 #include "components/zucchini/suffix_array.h"
+#include "components/zucchini/target_pool.h"
 #include "components/zucchini/targets_affinity.h"
 #include "components/zucchini/zucchini.h"
 
@@ -46,9 +49,8 @@ constexpr double kMinLabelAffinity = 64.0;
 std::vector<offset_t> FindExtraTargets(const TargetPool& projected_old_targets,
                                        const TargetPool& new_targets) {
   std::vector<offset_t> extra_targets;
-  std::set_difference(
-      new_targets.begin(), new_targets.end(), projected_old_targets.begin(),
-      projected_old_targets.end(), std::back_inserter(extra_targets));
+  std::ranges::set_difference(new_targets, projected_old_targets,
+                              std::back_inserter(extra_targets));
   return extra_targets;
 }
 
@@ -212,9 +214,8 @@ bool GenerateReferencesDelta(const ReferenceSet& src_refs,
 
     offset_t src_loc =
         equiv.src_offset + (dst_ref->location - equiv.dst_offset);
-    auto src_ref = std::lower_bound(
-        src_refs.begin(), src_refs.end(), src_loc,
-        [](const Reference& a, offset_t b) { return a.location < b; });
+    auto src_ref =
+        std::ranges::lower_bound(src_refs, src_loc, {}, &Reference::location);
     for (; dst_ref != dst_refs.end() &&
            dst_ref->location + ref_width <= equiv.dst_end();
          ++dst_ref, ++src_ref) {
@@ -449,6 +450,12 @@ status::Code GenerateBuffer(ConstBufferView old_image,
                             ConstBufferView new_image,
                             const GenerateOptions& options,
                             EnsemblePatchWriter* patch_writer) {
+  if (!IsImageSizeValid(old_image.size(), "old_image")) {
+    return status::kStatusInvalidOldImage;
+  }
+  if (!IsImageSizeValid(new_image.size(), "new_image")) {
+    return status::kStatusInvalidNewImage;
+  }
   if (!options.imposed_matches.empty()) {
     if (options.start_scan_at) {
       LOG(WARNING) << "-start-scan-at option is meaningless under -imposed.";
