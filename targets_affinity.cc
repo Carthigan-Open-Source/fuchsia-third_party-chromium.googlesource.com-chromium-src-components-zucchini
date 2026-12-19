@@ -4,6 +4,8 @@
 
 #include "components/zucchini/targets_affinity.h"
 
+#include <stdint.h>
+
 #include <algorithm>
 #include <deque>
 #include <vector>
@@ -17,7 +19,8 @@ namespace zucchini {
 namespace {
 
 constexpr uint32_t kNoLabel = 0;
-}
+
+}  // namespace
 
 TargetsAffinity::TargetsAffinity() = default;
 TargetsAffinity::~TargetsAffinity() = default;
